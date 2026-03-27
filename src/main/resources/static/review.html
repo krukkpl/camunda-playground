@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Review Applications</title>
+    <script src="https://code.jquery.com/jquery-4.0.0.min.js"></script>
+    <style>
+        body { font-family: sans-serif; max-width: 700px; margin: 40px auto; padding: 0 20px; }
+        h1 { color: #333; }
+        .task { border: 1px solid #ddd; padding: 16px; margin-bottom: 12px; border-radius: 4px; }
+        .task h3 { margin-top: 0; }
+        .field { margin: 4px 0; }
+        .field span { font-weight: bold; }
+        .actions { margin-top: 12px; }
+        .btn { padding: 8px 20px; border: none; cursor: pointer; font-size: 14px; margin-right: 8px; color: #fff; }
+        .approve { background: #2e7d32; }
+        .approve:hover { background: #1b5e20; }
+        .reject { background: #c62828; }
+        .reject:hover { background: #b71c1c; }
+        .amend { background: #ef6c00; }
+        .amend:hover { background: #e65100; }
+        .empty { color: #666; font-style: italic; }
+        .risk { display: inline-block; padding: 2px 10px; border-radius: 4px; font-weight: bold; color: #fff; }
+        .risk-low { background: #2e7d32; }
+        .risk-medium { background: #f57f17; }
+        .risk-high { background: #c62828; }
+        nav { margin-bottom: 20px; }
+        nav a { margin-right: 16px; }
+        .msg { margin-top: 16px; padding: 12px; border-radius: 4px; }
+        .success { background: #e8f5e9; color: #2e7d32; }
+    </style>
+</head>
+<body>
+    <nav><a href="index.html">Apply</a> <a href="review.html">Review Tasks</a> <a href="amend.html">Amend Tasks</a> <a href="history.html">History</a></nav>
+    <h1>Pending Application Reviews</h1>
+    <button id="refreshBtn" style="margin-bottom:16px; padding:8px 16px; cursor:pointer;">Refresh</button>
+    <div id="tasks"></div>
+    <div id="message"></div>
+
+    <script>
+        function loadTasks() {
+            $.getJSON('/api/tasks', function(tasks) {
+                var reviewTasks = tasks.filter(function(t) { return t.taskDefinitionKey === 'ReviewTask'; });
+                if (reviewTasks.length === 0) {
+                    $('#tasks').html('<p class="empty">No pending review tasks.</p>');
+                    return;
+                }
+                var html = reviewTasks.map(function(t) {
+                    return '<div class="task" id="task-' + t.id + '">' +
+                        '<h3>' + t.name + '</h3>' +
+                        '<div class="field"><span>Process ID:</span> ' + t.processInstanceId + '</div>' +
+                        '<div class="field"><span>First Name:</span> ' + (t.variables.firstName || '') + '</div>' +
+                        '<div class="field"><span>Last Name:</span> ' + (t.variables.lastName || '') + '</div>' +
+                        '<div class="field"><span>Age:</span> ' + (t.variables.age || '') + '</div>' +
+                        '<div class="field"><span>Email:</span> ' + (t.variables.email || '') + '</div>' +
+                        '<div class="field"><span>Country:</span> ' + (t.variables.country || '') + '</div>' +
+                        (t.variables.riskRating ? '<div class="field"><span>Risk Rating:</span> <span class="risk risk-' + t.variables.riskRating.toLowerCase() + '">' + t.variables.riskRating + '</span></div>' : '') +
+                        '<div class="actions">' +
+                            '<button class="btn approve" data-id="' + t.id + '" data-decision="approve">Approve</button>' +
+                            '<button class="btn reject" data-id="' + t.id + '" data-decision="reject">Reject</button>' +
+                            '<button class="btn amend" data-id="' + t.id + '" data-decision="amend">Amend</button>' +
+                        '</div>' +
+                    '</div>';
+                }).join('');
+                $('#tasks').html(html);
+            }).fail(function(xhr) {
+                $('#tasks').html('<p style="color:#c62828;">Error loading tasks: ' + xhr.statusText + '</p>');
+            });
+        }
+
+        $(document).on('click', '.btn.approve, .btn.reject, .btn.amend', function() {
+            var taskId = $(this).data('id');
+            var decision = $(this).data('decision');
+            $.ajax({
+                url: '/api/tasks/' + taskId + '/complete',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({ decision: decision }),
+                success: function() {
+                    var msg = decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'sent for amendment';
+                    $('#message').html('<div class="msg success">Task ' + msg + ' successfully.</div>');
+                    loadTasks();
+                },
+                error: function(xhr) {
+                    alert('Error: ' + xhr.statusText);
+                }
+            });
+        });
+
+        $('#refreshBtn').on('click', loadTasks);
+        loadTasks();
+    </script>
+</body>
+</html>

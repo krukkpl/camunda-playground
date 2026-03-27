@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Customer Onboarding</title>
+    <script src="https://code.jquery.com/jquery-4.0.0.min.js"></script>
+    <style>
+        body { font-family: sans-serif; max-width: 500px; margin: 40px auto; padding: 0 20px; }
+        h1 { color: #333; }
+        label { display: block; margin-top: 12px; font-weight: bold; }
+        input, select { width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; }
+        button { margin-top: 20px; padding: 10px 24px; background: #1976d2; color: #fff; border: none; cursor: pointer; font-size: 16px; }
+        button:hover { background: #1565c0; }
+        .msg { margin-top: 16px; padding: 12px; border-radius: 4px; }
+        .success { background: #e8f5e9; color: #2e7d32; }
+        .error { background: #ffebee; color: #c62828; }
+        .info { background: #e3f2fd; color: #1565c0; }
+        nav { margin-bottom: 20px; }
+        nav a { margin-right: 16px; }
+    </style>
+</head>
+<body>
+    <nav><a href="index.html">Apply</a> <a href="review.html">Review Tasks</a> <a href="amend.html">Amend Tasks</a> <a href="history.html">History</a></nav>
+    <h1>Customer Onboarding Application</h1>
+    <div id="status"></div>
+    <form id="appForm">
+        <label>First Name <input type="text" id="firstName" required></label>
+        <label>Last Name <input type="text" id="lastName" required></label>
+        <label>Age <input type="number" id="age" required min="1"></label>
+        <label>Email <input type="email" id="email" required></label>
+        <label>Country
+            <select id="country" required>
+                <option value="">-- Select Country --</option>
+                <option value="United States">United States</option>
+                <option value="United Kingdom">United Kingdom</option>
+                <option value="Germany">Germany</option>
+                <option value="France">France</option>
+                <option value="Netherlands">Netherlands</option>
+                <option value="Poland">Poland</option>
+                <option value="Japan">Japan</option>
+                <option value="Australia">Australia</option>
+                <option value="Canada">Canada</option>
+                <option value="Brazil">Brazil</option>
+                <option value="India">India</option>
+                <option value="China">China</option>
+                <option value="Russia">Russia</option>
+                <option value="Iran">Iran</option>
+                <option value="North Korea">North Korea</option>
+                <option value="Syria">Syria</option>
+            </select>
+        </label>
+        <button type="submit">Submit Application</button>
+    </form>
+    <div id="message"></div>
+
+    <script>
+        function getCookie(name) {
+            var match = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+            return match ? decodeURIComponent(match[1]) : null;
+        }
+
+        function setCookie(name, value) {
+            document.cookie = name + '=' + encodeURIComponent(value) + '; path=/; max-age=86400; SameSite=Lax';
+        }
+
+        function deleteCookie(name) {
+            document.cookie = name + '=; path=/; max-age=0';
+        }
+
+        function generateGuid() {
+            return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+                var r = Math.random() * 16 | 0;
+                return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+            });
+        }
+
+        function startSession() {
+            var sessionId = getCookie('onboarding_session');
+            if (!sessionId) {
+                sessionId = generateGuid();
+                setCookie('onboarding_session', sessionId);
+            }
+
+            $.ajax({
+                url: '/api/sessions',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({ sessionId: sessionId }),
+                success: function(result) {
+                    $('#status').html('<div class="msg info">Session active: ' + sessionId.substring(0, 8) + '...</div>');
+                },
+                error: function(xhr) {
+                    $('#status').html('<div class="msg error">Failed to start session: ' + xhr.statusText + '</div>');
+                }
+            });
+        }
+
+        $('#appForm').on('submit', function(e) {
+            e.preventDefault();
+            var sessionId = getCookie('onboarding_session');
+            if (!sessionId) {
+                $('#message').html('<div class="msg error">No active session. Please refresh the page.</div>');
+                return;
+            }
+            var data = {
+                sessionId: sessionId,
+                firstName: $('#firstName').val(),
+                lastName: $('#lastName').val(),
+                age: parseInt($('#age').val()),
+                email: $('#email').val(),
+                country: $('#country').val()
+            };
+            $.ajax({
+                url: '/api/applications',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify(data),
+                success: function(result) {
+                    $('#message').html('<div class="msg success">Application submitted! Process ID: ' + result.processInstanceId + '</div>');
+                    $('#appForm')[0].reset();
+                    deleteCookie('onboarding_session');
+                    $('#status').html('');
+                },
+                error: function(xhr) {
+                    var msg = xhr.responseJSON ? xhr.responseJSON.error : xhr.statusText;
+                    $('#message').html('<div class="msg error">Error: ' + msg + '</div>');
+                }
+            });
+        });
+
+        startSession();
+    </script>
+</body>
+</html>

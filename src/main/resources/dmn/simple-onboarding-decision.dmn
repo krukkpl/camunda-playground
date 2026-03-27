@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="https://www.omg.org/spec/DMN/20191111/MODEL/"
+             xmlns:camunda="http://camunda.org/schema/1.0/dmn"
+             xmlns:dmndi="https://www.omg.org/spec/DMN/20191111/DMNDI/"
+             xmlns:dc="http://www.omg.org/spec/DMN/20180521/DC/"
+             id="Definitions_SimpleOnboarding"
+             name="Simple Onboarding Decision"
+             namespace="http://camunda.org/schema/1.0/dmn">
+
+  <decision id="simple-onboarding-decision" name="Evaluate Required Reviews" camunda:historyTimeToLive="180">
+    <decisionTable id="DecisionTable_Simple" hitPolicy="COLLECT">
+      <input id="Input_SimpleAge" label="Age">
+        <inputExpression id="InputExpr_SimpleAge" typeRef="integer">
+          <text>age</text>
+        </inputExpression>
+      </input>
+      <input id="Input_SimpleCountry" label="Country">
+        <inputExpression id="InputExpr_SimpleCountry" typeRef="string">
+          <text>country</text>
+        </inputExpression>
+      </input>
+      <output id="Output_ReviewType" label="Review Type" name="reviewType" typeRef="string" />
+
+      <rule id="Rule_AgeReview">
+        <inputEntry id="UnaryTest_AgeLt18"><text><![CDATA[< 18]]></text></inputEntry>
+        <inputEntry id="UnaryTest_AnyCountry1"><text></text></inputEntry>
+        <outputEntry id="Literal_AgeReview"><text>"age"</text></outputEntry>
+      </rule>
+
+      <rule id="Rule_CountryReview">
+        <inputEntry id="UnaryTest_AnyAge"><text></text></inputEntry>
+        <inputEntry id="UnaryTest_HighRisk"><text>"Russia","Iran","North Korea","Syria"</text></inputEntry>
+        <outputEntry id="Literal_CountryReview"><text>"country"</text></outputEntry>
+      </rule>
+    </decisionTable>
+  </decision>
+
+  <dmndi:DMNDI>
+    <dmndi:DMNDiagram>
+      <dmndi:DMNShape dmnElementRef="simple-onboarding-decision">
+        <dc:Bounds height="80" width="180" x="160" y="100" />
+      </dmndi:DMNShape>
+    </dmndi:DMNDiagram>
+  </dmndi:DMNDI>
+
+</definitions>

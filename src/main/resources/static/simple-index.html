@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Onboarding</title>
+    <script src="https://code.jquery.com/jquery-4.0.0.min.js"></script>
+    <style>
+        body { font-family: sans-serif; max-width: 500px; margin: 40px auto; padding: 0 20px; }
+        h1 { color: #333; }
+        label { display: block; margin-top: 12px; font-weight: bold; }
+        input, select { width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; }
+        button { margin-top: 20px; padding: 10px 24px; background: #1976d2; color: #fff; border: none; cursor: pointer; font-size: 16px; }
+        button:hover { background: #1565c0; }
+        .msg { margin-top: 16px; padding: 12px; border-radius: 4px; }
+        .success { background: #e8f5e9; color: #2e7d32; }
+        .error { background: #ffebee; color: #c62828; }
+        nav { margin-bottom: 20px; }
+        nav a { margin-right: 16px; }
+    </style>
+</head>
+<body>
+    <nav><a href="simple-index.html">Simple Apply</a> <a href="simple-review.html">Simple Review</a></nav>
+    <h1>Simple Onboarding Application</h1>
+    <form id="appForm">
+        <label>Name <input type="text" id="name" required></label>
+        <label>Age <input type="number" id="age" required min="1"></label>
+        <label>Country
+            <select id="country" required>
+                <option value="">-- Select Country --</option>
+                <option value="United States">United States</option>
+                <option value="United Kingdom">United Kingdom</option>
+                <option value="Germany">Germany</option>
+                <option value="France">France</option>
+                <option value="Netherlands">Netherlands</option>
+                <option value="Poland">Poland</option>
+                <option value="Japan">Japan</option>
+                <option value="Australia">Australia</option>
+                <option value="Canada">Canada</option>
+                <option value="Brazil">Brazil</option>
+                <option value="India">India</option>
+                <option value="China">China</option>
+                <option value="Russia">Russia</option>
+                <option value="Iran">Iran</option>
+                <option value="North Korea">North Korea</option>
+                <option value="Syria">Syria</option>
+            </select>
+        </label>
+        <button type="submit">Submit Application</button>
+    </form>
+    <div id="message"></div>
+
+    <script>
+        $('#appForm').on('submit', function(e) {
+            e.preventDefault();
+            var data = {
+                name: $('#name').val(),
+                age: parseInt($('#age').val()),
+                country: $('#country').val()
+            };
+            $.ajax({
+                url: '/api/simple/applications',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify(data),
+                success: function(result) {
+                    $('#message').html('<div class="msg success">Application submitted! Process ID: ' + result.processInstanceId + '</div>');
+                    $('#appForm')[0].reset();
+                },
+                error: function(xhr) {
+                    var msg = xhr.responseJSON ? xhr.responseJSON.error : xhr.statusText;
+                    $('#message').html('<div class="msg error">Error: ' + msg + '</div>');
+                }
+            });
+        });
+    </script>
+</body>
+</html>

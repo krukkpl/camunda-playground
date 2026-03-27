@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simple Onboarding - Review</title>
+    <script src="https://code.jquery.com/jquery-4.0.0.min.js"></script>
+    <style>
+        body { font-family: sans-serif; max-width: 800px; margin: 40px auto; padding: 0 20px; }
+        h1, h2 { color: #333; }
+        .task { border: 1px solid #ddd; padding: 16px; margin-bottom: 12px; border-radius: 4px; }
+        .task h3 { margin-top: 0; }
+        .task-type { display: inline-block; padding: 2px 10px; border-radius: 4px; font-weight: bold; color: #fff; font-size: 12px; margin-left: 8px; }
+        .type-age { background: #e65100; }
+        .type-country { background: #6a1b9a; }
+        .type-edit { background: #1565c0; }
+        .field { margin: 4px 0; }
+        .field span { font-weight: bold; }
+        .field label { font-weight: bold; display: block; margin-top: 8px; }
+        .field input, .field select { width: 100%; padding: 6px; margin-top: 2px; box-sizing: border-box; }
+        .actions { margin-top: 12px; }
+        .btn { padding: 8px 20px; border: none; cursor: pointer; font-size: 14px; margin-right: 8px; color: #fff; border-radius: 3px; }
+        .approve { background: #2e7d32; }
+        .approve:hover { background: #1b5e20; }
+        .edit { background: #ef6c00; }
+        .edit:hover { background: #e65100; }
+        .save { background: #1976d2; }
+        .save:hover { background: #1565c0; }
+        .empty { color: #666; font-style: italic; }
+        nav { margin-bottom: 20px; }
+        nav a { margin-right: 16px; }
+        .msg { margin-top: 16px; padding: 12px; border-radius: 4px; }
+        .success { background: #e8f5e9; color: #2e7d32; }
+        .warning { background: #e3f2fd; color: #1565c0; }
+        .section { margin-top: 24px; }
+    </style>
+</head>
+<body>
+    <nav><a href="simple-index.html">Simple Apply</a> <a href="simple-review.html">Simple Review</a></nav>
+    <h1>Simple Onboarding Tasks</h1>
+    <button id="refreshBtn" style="margin-bottom:16px; padding:8px 16px; cursor:pointer;">Refresh</button>
+    <div id="tasks"></div>
+    <div id="message"></div>
+
+    <script>
+        var countries = [
+            'United States', 'United Kingdom', 'Germany', 'France', 'Netherlands',
+            'Poland', 'Japan', 'Australia', 'Canada', 'Brazil', 'India', 'China',
+            'Russia', 'Iran', 'North Korea', 'Syria'
+        ];
+
+        function countryOptions(selected) {
+            return '<option value="">-- Select Country --</option>' +
+                countries.map(function(c) {
+                    return '<option value="' + c + '"' + (c === selected ? ' selected' : '') + '>' + c + '</option>';
+                }).join('');
+        }
+
+        function renderReviewTask(t, typeLabel, typeCss) {
+            var v = t.variables;
+            return '<div class="task" id="task-' + t.id + '">' +
+                '<h3>' + t.name + ' <span class="task-type ' + typeCss + '">' + typeLabel + '</span></h3>' +
+                '<div class="field"><span>Process ID:</span> ' + t.processInstanceId + '</div>' +
+                '<div class="field"><span>Name:</span> ' + (v.name || '') + '</div>' +
+                '<div class="field"><span>Age:</span> ' + (v.age || '') + '</div>' +
+                '<div class="field"><span>Country:</span> ' + (v.country || '') + '</div>' +
+                '<div class="actions">' +
+                    '<button class="btn approve" data-id="' + t.id + '">Approve</button>' +
+                    '<button class="btn edit" data-id="' + t.id + '">Edit</button>' +
+                '</div>' +
+            '</div>';
+        }
+
+        function renderEditTask(t) {
+            var v = t.variables;
+            return '<div class="task" id="task-' + t.id + '">' +
+                '<h3>' + t.name + ' <span class="task-type type-edit">EDIT</span></h3>' +
+                '<div class="field"><span>Process ID:</span> ' + t.processInstanceId + '</div>' +
+                '<div class="field"><label>Name</label><input type="text" class="edit-name" value="' + (v.name || '') + '"></div>' +
+                '<div class="field"><label>Age</label><input type="number" class="edit-age" value="' + (v.age || '') + '" min="1"></div>' +
+                '<div class="field"><label>Country</label><select class="edit-country">' + countryOptions(v.country) + '</select></div>' +
+                '<div class="actions">' +
+                    '<button class="btn save" data-id="' + t.id + '">Save</button>' +
+                '</div>' +
+            '</div>';
+        }
+
+        function loadTasks() {
+            $.getJSON('/api/simple/tasks', function(tasks) {
+                if (tasks.length === 0) {
+                    $('#tasks').html('<p class="empty">No pending tasks.</p>');
+                    return;
+                }
+
+                var html = '';
+
+                var ageTasks = tasks.filter(function(t) { return t.taskDefinitionKey === 'UserTask_ReviewAge'; });
+                var countryTasks = tasks.filter(function(t) { return t.taskDefinitionKey === 'UserTask_ReviewCountry'; });
+                var editTasks = tasks.filter(function(t) { return t.taskDefinitionKey === 'UserTask_EditData'; });
+
+                if (ageTasks.length > 0) {
+                    html += '<div class="section"><h2>Age Reviews</h2>';
+                    html += ageTasks.map(function(t) { return renderReviewTask(t, 'AGE', 'type-age'); }).join('');
+                    html += '</div>';
+                }
+
+                if (countryTasks.length > 0) {
+                    html += '<div class="section"><h2>Country Reviews</h2>';
+                    html += countryTasks.map(function(t) { return renderReviewTask(t, 'COUNTRY', 'type-country'); }).join('');
+                    html += '</div>';
+                }
+
+                if (editTasks.length > 0) {
+                    html += '<div class="section"><h2>Edit Data</h2>';
+                    html += editTasks.map(function(t) { return renderEditTask(t); }).join('');
+                    html += '</div>';
+                }
+
+                if (!html) {
+                    html = '<p class="empty">No pending tasks.</p>';
+                }
+
+                $('#tasks').html(html);
+            }).fail(function(xhr) {
+                $('#tasks').html('<p style="color:#c62828;">Error loading tasks: ' + xhr.statusText + '</p>');
+            });
+        }
+
+        // Approve a review task
+        $(document).on('click', '.btn.approve', function() {
+            var taskId = $(this).data('id');
+            $.ajax({
+                url: '/api/simple/tasks/' + taskId + '/complete',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({ action: 'approve' }),
+                success: function() {
+                    $('#message').html('<div class="msg success">Task approved.</div>');
+                    loadTasks();
+                },
+                error: function(xhr) {
+                    alert('Error: ' + xhr.statusText);
+                }
+            });
+        });
+
+        // Edit action on a review task
+        $(document).on('click', '.btn.edit', function() {
+            var taskId = $(this).data('id');
+            $.ajax({
+                url: '/api/simple/tasks/' + taskId + '/complete',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({ action: 'edit' }),
+                success: function() {
+                    $('#message').html('<div class="msg warning">Edit requested. The Edit Data task has been created.</div>');
+                    loadTasks();
+                },
+                error: function(xhr) {
+                    alert('Error: ' + xhr.statusText);
+                }
+            });
+        });
+
+        // Save edited data
+        $(document).on('click', '.btn.save', function() {
+            var taskId = $(this).data('id');
+            var taskDiv = $('#task-' + taskId);
+            var data = {
+                name: taskDiv.find('.edit-name').val(),
+                age: parseInt(taskDiv.find('.edit-age').val()),
+                country: taskDiv.find('.edit-country').val()
+            };
+            $.ajax({
+                url: '/api/simple/tasks/' + taskId + '/complete',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify(data),
+                success: function() {
+                    $('#message').html('<div class="msg success">Data saved. DMN will re-evaluate.</div>');
+                    loadTasks();
+                },
+                error: function(xhr) {
+                    alert('Error: ' + xhr.statusText);
+                }
+            });
+        });
+
+        $('#refreshBtn').on('click', loadTasks);
+        loadTasks();
+    </script>
+</body>
+</html>

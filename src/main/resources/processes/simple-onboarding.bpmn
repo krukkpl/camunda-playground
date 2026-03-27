@@ -1,0 +1,395 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:camunda="http://camunda.org/schema/1.0/bpmn"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_Simple"
+                  targetNamespace="http://bpmn.io/schema/bpmn"
+                  exporter="Camunda Modeler"
+                  exporterVersion="5.0.0">
+
+  <bpmn:escalation id="Escalation_EditRequested" name="Edit Requested" escalationCode="editRequested" />
+
+  <bpmn:process id="simple-onboarding" name="Simple Onboarding" isExecutable="true" camunda:historyTimeToLive="180">
+
+    <!-- Start Event -->
+    <bpmn:startEvent id="StartEvent_Simple" name="Application Submitted">
+      <bpmn:outgoing>Flow_Start_ToDMN</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <!-- DMN Business Rule Task -->
+    <bpmn:businessRuleTask id="DMNTask_EvaluateReviews" name="Evaluate Reviews"
+                           camunda:resultVariable="reviewTypes"
+                           camunda:decisionRef="simple-onboarding-decision"
+                           camunda:mapDecisionResult="collectEntries">
+      <bpmn:incoming>Flow_Start_ToDMN</bpmn:incoming>
+      <bpmn:incoming>Flow_Edit_BackToDMN</bpmn:incoming>
+      <bpmn:outgoing>Flow_DMN_ToGW</bpmn:outgoing>
+    </bpmn:businessRuleTask>
+
+    <!-- Gateway: Any reviews needed? -->
+    <bpmn:exclusiveGateway id="Gateway_AnyReview" name="Reviews Needed?">
+      <bpmn:incoming>Flow_DMN_ToGW</bpmn:incoming>
+      <bpmn:outgoing>Flow_NoReview</bpmn:outgoing>
+      <bpmn:outgoing>Flow_HasReview</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <!-- No review needed: auto-approved -->
+    <bpmn:endEvent id="EndEvent_AutoApproved" name="Auto-Approved">
+      <bpmn:incoming>Flow_NoReview</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <!-- Embedded Sub-Process: Review Phase -->
+    <bpmn:subProcess id="SubProcess_ReviewPhase" name="Review Phase">
+      <bpmn:incoming>Flow_HasReview</bpmn:incoming>
+      <bpmn:outgoing>Flow_SubDone</bpmn:outgoing>
+
+      <!-- Sub-process start -->
+      <bpmn:startEvent id="SubStartEvent">
+        <bpmn:outgoing>Flow_SubStart</bpmn:outgoing>
+      </bpmn:startEvent>
+
+      <!-- Inclusive gateway: activate review tasks based on DMN result -->
+      <bpmn:inclusiveGateway id="InclusiveGW_Split" name="Check Reviews">
+        <bpmn:incoming>Flow_SubStart</bpmn:incoming>
+        <bpmn:outgoing>Flow_ToAgeReview</bpmn:outgoing>
+        <bpmn:outgoing>Flow_ToCountryReview</bpmn:outgoing>
+      </bpmn:inclusiveGateway>
+
+      <!-- Review Age user task -->
+      <bpmn:userTask id="UserTask_ReviewAge" name="Review Age" camunda:candidateGroups="employees">
+        <bpmn:incoming>Flow_ToAgeReview</bpmn:incoming>
+        <bpmn:outgoing>Flow_AgeToGW</bpmn:outgoing>
+      </bpmn:userTask>
+
+      <!-- Review Country user task -->
+      <bpmn:userTask id="UserTask_ReviewCountry" name="Review Country" camunda:candidateGroups="employees">
+        <bpmn:incoming>Flow_ToCountryReview</bpmn:incoming>
+        <bpmn:outgoing>Flow_CountryToGW</bpmn:outgoing>
+      </bpmn:userTask>
+
+      <!-- Age action gateway -->
+      <bpmn:exclusiveGateway id="XGW_AgeAction" name="Age Action?">
+        <bpmn:incoming>Flow_AgeToGW</bpmn:incoming>
+        <bpmn:outgoing>Flow_AgeApprove</bpmn:outgoing>
+        <bpmn:outgoing>Flow_AgeEdit</bpmn:outgoing>
+      </bpmn:exclusiveGateway>
+
+      <!-- Country action gateway -->
+      <bpmn:exclusiveGateway id="XGW_CountryAction" name="Country Action?">
+        <bpmn:incoming>Flow_CountryToGW</bpmn:incoming>
+        <bpmn:outgoing>Flow_CountryApprove</bpmn:outgoing>
+        <bpmn:outgoing>Flow_CountryEdit</bpmn:outgoing>
+      </bpmn:exclusiveGateway>
+
+      <!-- Approved end events (within sub-process) -->
+      <bpmn:endEvent id="EndEvent_AgeApproved" name="Age Approved">
+        <bpmn:incoming>Flow_AgeApprove</bpmn:incoming>
+      </bpmn:endEvent>
+
+      <bpmn:endEvent id="EndEvent_CountryApproved" name="Country Approved">
+        <bpmn:incoming>Flow_CountryApprove</bpmn:incoming>
+      </bpmn:endEvent>
+
+      <!-- Escalation end events: trigger edit flow -->
+      <bpmn:endEvent id="EscalationEnd_AgeEdit" name="Edit from Age Review">
+        <bpmn:incoming>Flow_AgeEdit</bpmn:incoming>
+        <bpmn:escalationEventDefinition id="EscalationDef_AgeEdit" escalationRef="Escalation_EditRequested" />
+      </bpmn:endEvent>
+
+      <bpmn:endEvent id="EscalationEnd_CountryEdit" name="Edit from Country Review">
+        <bpmn:incoming>Flow_CountryEdit</bpmn:incoming>
+        <bpmn:escalationEventDefinition id="EscalationDef_CountryEdit" escalationRef="Escalation_EditRequested" />
+      </bpmn:endEvent>
+
+      <!-- Sub-process sequence flows -->
+      <bpmn:sequenceFlow id="Flow_SubStart" sourceRef="SubStartEvent" targetRef="InclusiveGW_Split" />
+      <bpmn:sequenceFlow id="Flow_ToAgeReview" name="Age Review" sourceRef="InclusiveGW_Split" targetRef="UserTask_ReviewAge">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${reviewTypes.contains("age")}</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+      <bpmn:sequenceFlow id="Flow_ToCountryReview" name="Country Review" sourceRef="InclusiveGW_Split" targetRef="UserTask_ReviewCountry">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${reviewTypes.contains("country")}</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+      <bpmn:sequenceFlow id="Flow_AgeToGW" sourceRef="UserTask_ReviewAge" targetRef="XGW_AgeAction" />
+      <bpmn:sequenceFlow id="Flow_CountryToGW" sourceRef="UserTask_ReviewCountry" targetRef="XGW_CountryAction" />
+      <bpmn:sequenceFlow id="Flow_AgeApprove" name="Approve" sourceRef="XGW_AgeAction" targetRef="EndEvent_AgeApproved">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${action == 'approve'}</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+      <bpmn:sequenceFlow id="Flow_AgeEdit" name="Edit" sourceRef="XGW_AgeAction" targetRef="EscalationEnd_AgeEdit">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${action == 'edit'}</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+      <bpmn:sequenceFlow id="Flow_CountryApprove" name="Approve" sourceRef="XGW_CountryAction" targetRef="EndEvent_CountryApproved">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${action == 'approve'}</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+      <bpmn:sequenceFlow id="Flow_CountryEdit" name="Edit" sourceRef="XGW_CountryAction" targetRef="EscalationEnd_CountryEdit">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${action == 'edit'}</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+
+    </bpmn:subProcess>
+
+    <!-- Escalation boundary event on sub-process (interrupting) -->
+    <bpmn:boundaryEvent id="BoundaryEvent_Edit" name="Edit Requested" attachedToRef="SubProcess_ReviewPhase">
+      <bpmn:outgoing>Flow_ToEditData</bpmn:outgoing>
+      <bpmn:escalationEventDefinition id="EscalationDef_Boundary" escalationRef="Escalation_EditRequested" />
+    </bpmn:boundaryEvent>
+
+    <!-- Edit Data user task -->
+    <bpmn:userTask id="UserTask_EditData" name="Edit Data" camunda:candidateGroups="employees">
+      <bpmn:incoming>Flow_ToEditData</bpmn:incoming>
+      <bpmn:outgoing>Flow_Edit_BackToDMN</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <!-- All approved end event -->
+    <bpmn:endEvent id="EndEvent_AllApproved" name="All Approved">
+      <bpmn:incoming>Flow_SubDone</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <!-- Main process sequence flows -->
+    <bpmn:sequenceFlow id="Flow_Start_ToDMN" sourceRef="StartEvent_Simple" targetRef="DMNTask_EvaluateReviews" />
+    <bpmn:sequenceFlow id="Flow_DMN_ToGW" sourceRef="DMNTask_EvaluateReviews" targetRef="Gateway_AnyReview" />
+    <bpmn:sequenceFlow id="Flow_NoReview" name="No" sourceRef="Gateway_AnyReview" targetRef="EndEvent_AutoApproved">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${reviewTypes.isEmpty()}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_HasReview" name="Yes" sourceRef="Gateway_AnyReview" targetRef="SubProcess_ReviewPhase">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${!reviewTypes.isEmpty()}</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_SubDone" sourceRef="SubProcess_ReviewPhase" targetRef="EndEvent_AllApproved" />
+    <bpmn:sequenceFlow id="Flow_ToEditData" sourceRef="BoundaryEvent_Edit" targetRef="UserTask_EditData" />
+    <bpmn:sequenceFlow id="Flow_Edit_BackToDMN" sourceRef="UserTask_EditData" targetRef="DMNTask_EvaluateReviews" />
+
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_Simple">
+    <bpmndi:BPMNPlane id="BPMNPlane_Simple" bpmnElement="simple-onboarding">
+
+      <!-- Start Event -->
+      <bpmndi:BPMNShape id="StartEvent_Simple_di" bpmnElement="StartEvent_Simple">
+        <dc:Bounds x="100" y="282" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="78" y="325" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- DMN Task -->
+      <bpmndi:BPMNShape id="DMNTask_di" bpmnElement="DMNTask_EvaluateReviews">
+        <dc:Bounds x="200" y="260" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Any Review Gateway -->
+      <bpmndi:BPMNShape id="Gateway_AnyReview_di" bpmnElement="Gateway_AnyReview" isMarkerVisible="true">
+        <dc:Bounds x="365" y="275" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="345" y="251" width="90" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- End Auto-Approved -->
+      <bpmndi:BPMNShape id="EndEvent_AutoApproved_di" bpmnElement="EndEvent_AutoApproved">
+        <dc:Bounds x="372" y="442" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="354" y="485" width="73" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Sub-Process -->
+      <bpmndi:BPMNShape id="SubProcess_di" bpmnElement="SubProcess_ReviewPhase" isExpanded="true">
+        <dc:Bounds x="470" y="80" width="500" height="440" />
+      </bpmndi:BPMNShape>
+
+      <!-- Sub Start Event -->
+      <bpmndi:BPMNShape id="SubStartEvent_di" bpmnElement="SubStartEvent">
+        <dc:Bounds x="490" y="282" width="36" height="36" />
+      </bpmndi:BPMNShape>
+
+      <!-- Inclusive Gateway Split -->
+      <bpmndi:BPMNShape id="InclusiveGW_Split_di" bpmnElement="InclusiveGW_Split">
+        <dc:Bounds x="560" y="275" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="545" y="332" width="80" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Review Age Task -->
+      <bpmndi:BPMNShape id="UserTask_ReviewAge_di" bpmnElement="UserTask_ReviewAge">
+        <dc:Bounds x="660" y="130" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Review Country Task -->
+      <bpmndi:BPMNShape id="UserTask_ReviewCountry_di" bpmnElement="UserTask_ReviewCountry">
+        <dc:Bounds x="660" y="370" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- Age Action Gateway -->
+      <bpmndi:BPMNShape id="XGW_AgeAction_di" bpmnElement="XGW_AgeAction" isMarkerVisible="true">
+        <dc:Bounds x="805" y="145" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="797" y="121" width="66" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Country Action Gateway -->
+      <bpmndi:BPMNShape id="XGW_CountryAction_di" bpmnElement="XGW_CountryAction" isMarkerVisible="true">
+        <dc:Bounds x="805" y="385" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="786" y="442" width="88" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Age Approved End -->
+      <bpmndi:BPMNShape id="EndEvent_AgeApproved_di" bpmnElement="EndEvent_AgeApproved">
+        <dc:Bounds x="902" y="112" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="886" y="95" width="68" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Country Approved End -->
+      <bpmndi:BPMNShape id="EndEvent_CountryApproved_di" bpmnElement="EndEvent_CountryApproved">
+        <dc:Bounds x="902" y="352" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="876" y="335" width="88" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Escalation End Age Edit -->
+      <bpmndi:BPMNShape id="EscalationEnd_AgeEdit_di" bpmnElement="EscalationEnd_AgeEdit">
+        <dc:Bounds x="902" y="202" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="876" y="245" width="88" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Escalation End Country Edit -->
+      <bpmndi:BPMNShape id="EscalationEnd_CountryEdit_di" bpmnElement="EscalationEnd_CountryEdit">
+        <dc:Bounds x="902" y="442" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="876" y="485" width="88" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Boundary Escalation Event -->
+      <bpmndi:BPMNShape id="BoundaryEvent_Edit_di" bpmnElement="BoundaryEvent_Edit">
+        <dc:Bounds x="692" y="502" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="670" y="545" width="80" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Edit Data Task -->
+      <bpmndi:BPMNShape id="UserTask_EditData_di" bpmnElement="UserTask_EditData">
+        <dc:Bounds x="660" y="580" width="100" height="80" />
+      </bpmndi:BPMNShape>
+
+      <!-- End All Approved -->
+      <bpmndi:BPMNShape id="EndEvent_AllApproved_di" bpmnElement="EndEvent_AllApproved">
+        <dc:Bounds x="1032" y="282" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1016" y="325" width="68" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
+      <!-- Main process edges -->
+      <bpmndi:BPMNEdge id="Flow_Start_ToDMN_di" bpmnElement="Flow_Start_ToDMN">
+        <di:waypoint x="136" y="300" />
+        <di:waypoint x="200" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_DMN_ToGW_di" bpmnElement="Flow_DMN_ToGW">
+        <di:waypoint x="300" y="300" />
+        <di:waypoint x="365" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_NoReview_di" bpmnElement="Flow_NoReview">
+        <di:waypoint x="390" y="325" />
+        <di:waypoint x="390" y="442" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="398" y="373" width="15" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_HasReview_di" bpmnElement="Flow_HasReview">
+        <di:waypoint x="415" y="300" />
+        <di:waypoint x="470" y="300" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="435" y="282" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SubDone_di" bpmnElement="Flow_SubDone">
+        <di:waypoint x="970" y="300" />
+        <di:waypoint x="1032" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToEditData_di" bpmnElement="Flow_ToEditData">
+        <di:waypoint x="710" y="538" />
+        <di:waypoint x="710" y="580" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Edit_BackToDMN_di" bpmnElement="Flow_Edit_BackToDMN">
+        <di:waypoint x="660" y="620" />
+        <di:waypoint x="250" y="620" />
+        <di:waypoint x="250" y="340" />
+      </bpmndi:BPMNEdge>
+
+      <!-- Sub-process edges -->
+      <bpmndi:BPMNEdge id="Flow_SubStart_di" bpmnElement="Flow_SubStart">
+        <di:waypoint x="526" y="300" />
+        <di:waypoint x="560" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToAgeReview_di" bpmnElement="Flow_ToAgeReview">
+        <di:waypoint x="585" y="275" />
+        <di:waypoint x="585" y="170" />
+        <di:waypoint x="660" y="170" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="595" y="213" width="60" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_ToCountryReview_di" bpmnElement="Flow_ToCountryReview">
+        <di:waypoint x="585" y="325" />
+        <di:waypoint x="585" y="410" />
+        <di:waypoint x="660" y="410" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="590" y="393" width="80" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AgeToGW_di" bpmnElement="Flow_AgeToGW">
+        <di:waypoint x="760" y="170" />
+        <di:waypoint x="805" y="170" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_CountryToGW_di" bpmnElement="Flow_CountryToGW">
+        <di:waypoint x="760" y="410" />
+        <di:waypoint x="805" y="410" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AgeApprove_di" bpmnElement="Flow_AgeApprove">
+        <di:waypoint x="830" y="145" />
+        <di:waypoint x="830" y="130" />
+        <di:waypoint x="902" y="130" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="848" y="113" width="40" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AgeEdit_di" bpmnElement="Flow_AgeEdit">
+        <di:waypoint x="830" y="195" />
+        <di:waypoint x="830" y="220" />
+        <di:waypoint x="902" y="220" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="848" y="223" width="20" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_CountryApprove_di" bpmnElement="Flow_CountryApprove">
+        <di:waypoint x="830" y="385" />
+        <di:waypoint x="830" y="370" />
+        <di:waypoint x="902" y="370" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="848" y="353" width="40" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_CountryEdit_di" bpmnElement="Flow_CountryEdit">
+        <di:waypoint x="830" y="435" />
+        <di:waypoint x="830" y="460" />
+        <di:waypoint x="902" y="460" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="848" y="463" width="20" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+
+</bpmn:definitions>
