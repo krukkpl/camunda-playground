@@ -1,2 +1,8 @@
 server:
   port: 6067
+
+spring:
+  activemq:
+    broker-url: tcp://localhost:61616
+    user: admin
+    password: admin
