@@ -6,6 +6,7 @@ import org.camunda.bpm.engine.task.Task;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +30,38 @@ public class SimpleOnboardingController {
         variables.put("name", application.get("name"));
         variables.put("age", application.get("age"));
         variables.put("country", application.get("country"));
+
+        Object rawFamilyMembers = application.get("familyMembers");
+        List<Map<String, Object>> familyMembers = new ArrayList<>();
+        if (rawFamilyMembers != null) {
+            if (!(rawFamilyMembers instanceof List<?> rawList)) {
+                return ResponseEntity.badRequest().body(Map.<String, Object>of(
+                        "error", "familyMembers must be an array of objects with a name"
+                ));
+            }
+
+            for (int i = 0; i < rawList.size(); i++) {
+                Object rawMember = rawList.get(i);
+                if (!(rawMember instanceof Map<?, ?> memberMap)) {
+                    return ResponseEntity.badRequest().body(Map.<String, Object>of(
+                            "error", "Each family member must be an object with a name"
+                    ));
+                }
+
+                Object rawName = memberMap.get("name");
+                if (!(rawName instanceof String name) || name.isBlank()) {
+                    return ResponseEntity.badRequest().body(Map.<String, Object>of(
+                            "error", "Each family member must have a non-empty name"
+                    ));
+                }
+
+                Map<String, Object> familyMember = new HashMap<>();
+                familyMember.put("id", "family-member-" + (i + 1));
+                familyMember.put("name", name.trim());
+                familyMembers.add(familyMember);
+            }
+        }
+        variables.put("familyMembers", familyMembers);
 
         var processInstance = runtimeService.startProcessInstanceByKey("simple-onboarding", variables);
 
@@ -83,6 +116,15 @@ public class SimpleOnboardingController {
         Task task = taskService.createTaskQuery().taskId(taskId).singleResult();
         if (task == null) {
             return ResponseEntity.notFound().build();
+        }
+
+        if ("UserTask_ReviewFamilyMember".equals(task.getTaskDefinitionKey())) {
+            Object action = variables.get("action");
+            if (!"approve".equals(action) && !"reject".equals(action)) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "message", "Family member review action must be approve or reject"
+                ));
+            }
         }
 
         taskService.complete(taskId, variables);

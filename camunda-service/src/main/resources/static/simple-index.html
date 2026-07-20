@@ -46,17 +46,42 @@
                 <option value="Syria">Syria</option>
             </select>
         </label>
+        <label>Number of family members
+            <input type="number" id="familyMemberCount" min="0" max="20" value="0" required>
+        </label>
+        <div id="familyMembers"></div>
         <button type="submit">Submit Application</button>
     </form>
     <div id="message"></div>
 
     <script>
+        function renderFamilyMemberFields() {
+            var count = parseInt($('#familyMemberCount').val(), 10);
+            if (isNaN(count) || count < 0) {
+                count = 0;
+            }
+            count = Math.min(count, 20);
+
+            var html = '';
+            for (var i = 0; i < count; i++) {
+                html += '<label>Family member ' + (i + 1) + ' name' +
+                    ' <input type="text" class="family-member-name" required></label>';
+            }
+            $('#familyMembers').html(html);
+        }
+
+        $('#familyMemberCount').on('input change', renderFamilyMemberFields);
+        renderFamilyMemberFields();
+
         $('#appForm').on('submit', function(e) {
             e.preventDefault();
             var data = {
                 name: $('#name').val(),
                 age: parseInt($('#age').val()),
-                country: $('#country').val()
+                country: $('#country').val(),
+                familyMembers: $('.family-member-name').map(function() {
+                    return { name: $(this).val() };
+                }).get()
             };
             $.ajax({
                 url: '/api/simple/applications',
@@ -66,6 +91,7 @@
                 success: function(result) {
                     $('#message').html('<div class="msg success">Application submitted! Process ID: ' + result.processInstanceId + '</div>');
                     $('#appForm')[0].reset();
+                    renderFamilyMemberFields();
                 },
                 error: function(xhr) {
                     var msg = xhr.responseJSON ? xhr.responseJSON.error : xhr.statusText;

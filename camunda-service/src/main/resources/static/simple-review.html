@@ -13,6 +13,7 @@
         .task-type { display: inline-block; padding: 2px 10px; border-radius: 4px; font-weight: bold; color: #fff; font-size: 12px; margin-left: 8px; }
         .type-age { background: #e65100; }
         .type-country { background: #6a1b9a; }
+        .type-family { background: #00838f; }
         .type-edit { background: #1565c0; }
         .field { margin: 4px 0; }
         .field span { font-weight: bold; }
@@ -22,6 +23,8 @@
         .btn { padding: 8px 20px; border: none; cursor: pointer; font-size: 14px; margin-right: 8px; color: #fff; border-radius: 3px; }
         .approve { background: #2e7d32; }
         .approve:hover { background: #1b5e20; }
+        .reject { background: #c62828; }
+        .reject:hover { background: #b71c1c; }
         .edit { background: #ef6c00; }
         .edit:hover { background: #e65100; }
         .save { background: #1976d2; }
@@ -85,6 +88,20 @@
             '</div>';
         }
 
+        function renderFamilyTask(t) {
+            var v = t.variables;
+            var member = v.familyMember || {};
+            return '<div class="task" id="task-' + t.id + '">' +
+                '<h3>' + t.name + ' <span class="task-type type-family">FAMILY</span></h3>' +
+                '<div class="field"><span>Process ID:</span> ' + t.processInstanceId + '</div>' +
+                '<div class="field"><span>Family member:</span> ' + (member.name || '') + '</div>' +
+                '<div class="actions">' +
+                    '<button class="btn approve" data-id="' + t.id + '">Approve</button>' +
+                    '<button class="btn reject" data-id="' + t.id + '">Reject</button>' +
+                '</div>' +
+            '</div>';
+        }
+
         function loadTasks() {
             $.getJSON('/api/simple/tasks', function(tasks) {
                 if (tasks.length === 0) {
@@ -96,6 +113,7 @@
 
                 var ageTasks = tasks.filter(function(t) { return t.taskDefinitionKey === 'UserTask_ReviewAge'; });
                 var countryTasks = tasks.filter(function(t) { return t.taskDefinitionKey === 'UserTask_ReviewCountry'; });
+                var familyTasks = tasks.filter(function(t) { return t.taskDefinitionKey === 'UserTask_ReviewFamilyMember'; });
                 var editTasks = tasks.filter(function(t) { return t.taskDefinitionKey === 'UserTask_EditData'; });
 
                 if (ageTasks.length > 0) {
@@ -107,6 +125,12 @@
                 if (countryTasks.length > 0) {
                     html += '<div class="section"><h2>Country Reviews</h2>';
                     html += countryTasks.map(function(t) { return renderReviewTask(t, 'COUNTRY', 'type-country'); }).join('');
+                    html += '</div>';
+                }
+
+                if (familyTasks.length > 0) {
+                    html += '<div class="section"><h2>Family Member Reviews</h2>';
+                    html += familyTasks.map(renderFamilyTask).join('');
                     html += '</div>';
                 }
 
@@ -136,6 +160,24 @@
                 data: JSON.stringify({ action: 'approve' }),
                 success: function() {
                     $('#message').html('<div class="msg success">Task approved.</div>');
+                    loadTasks();
+                },
+                error: function(xhr) {
+                    alert('Error: ' + xhr.statusText);
+                }
+            });
+        });
+
+        // Reject a family member review
+        $(document).on('click', '.btn.reject', function() {
+            var taskId = $(this).data('id');
+            $.ajax({
+                url: '/api/simple/tasks/' + taskId + '/complete',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({ action: 'reject' }),
+                success: function() {
+                    $('#message').html('<div class="msg warning">Family member rejected. The application will not continue.</div>');
                     loadTasks();
                 },
                 error: function(xhr) {

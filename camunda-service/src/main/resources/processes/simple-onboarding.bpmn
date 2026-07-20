@@ -12,6 +12,7 @@
 
   <bpmn:message id="Message_SaveToCoreCompleted" name="SaveToCoreCompleted" />
   <bpmn:escalation id="Escalation_EditRequested" name="Edit Requested" escalationCode="editRequested" />
+  <bpmn:error id="Error_FamilyMemberRejected" name="Family Member Rejected" errorCode="familyMemberRejected" />
 
   <bpmn:process id="simple-onboarding" name="Simple Onboarding" isExecutable="true" camunda:historyTimeToLive="180">
 
@@ -50,11 +51,6 @@
       <bpmn:outgoing>Flow_NoReview</bpmn:outgoing>
       <bpmn:outgoing>Flow_HasReview</bpmn:outgoing>
     </bpmn:exclusiveGateway>
-
-    <!-- No review needed: auto-approved -->
-    <bpmn:endEvent id="EndEvent_AutoApproved" name="Auto-Approved">
-      <bpmn:incoming>Flow_NoReview</bpmn:incoming>
-    </bpmn:endEvent>
 
     <!-- Embedded Sub-Process: Review Phase -->
     <bpmn:subProcess id="SubProcess_ReviewPhase" name="Review Phase">
@@ -144,6 +140,63 @@
 
     </bpmn:subProcess>
 
+    <!-- Embedded multi-instance subprocess: review every family member in parallel -->
+    <bpmn:subProcess id="SubProcess_ReviewFamilyMembers" name="Review Family Members">
+      <bpmn:incoming>Flow_NoReview</bpmn:incoming>
+      <bpmn:incoming>Flow_SubDone</bpmn:incoming>
+      <bpmn:outgoing>Flow_FamilyReviewDone</bpmn:outgoing>
+      <bpmn:multiInstanceLoopCharacteristics isSequential="false"
+          camunda:collection="${familyMembers}"
+          camunda:elementVariable="familyMember" />
+
+      <bpmn:startEvent id="FamilyReviewStart">
+        <bpmn:outgoing>Flow_FamilyStartToTask</bpmn:outgoing>
+      </bpmn:startEvent>
+
+      <bpmn:userTask id="UserTask_ReviewFamilyMember"
+                     name="Review Family Member: ${familyMember.name}"
+                     camunda:candidateGroups="employees">
+        <bpmn:incoming>Flow_FamilyStartToTask</bpmn:incoming>
+        <bpmn:outgoing>Flow_FamilyTaskToGateway</bpmn:outgoing>
+      </bpmn:userTask>
+
+      <bpmn:exclusiveGateway id="XGW_FamilyMemberAction" name="Family Member Action?">
+        <bpmn:incoming>Flow_FamilyTaskToGateway</bpmn:incoming>
+        <bpmn:outgoing>Flow_FamilyMemberApprove</bpmn:outgoing>
+        <bpmn:outgoing>Flow_FamilyMemberReject</bpmn:outgoing>
+      </bpmn:exclusiveGateway>
+
+      <bpmn:endEvent id="EndEvent_FamilyMemberApproved" name="Family Member Approved">
+        <bpmn:incoming>Flow_FamilyMemberApprove</bpmn:incoming>
+      </bpmn:endEvent>
+
+      <bpmn:endEvent id="EndEvent_FamilyMemberRejected" name="Family Member Rejected">
+        <bpmn:incoming>Flow_FamilyMemberReject</bpmn:incoming>
+        <bpmn:errorEventDefinition id="ErrorDef_FamilyMemberRejected" errorRef="Error_FamilyMemberRejected" />
+      </bpmn:endEvent>
+
+      <bpmn:sequenceFlow id="Flow_FamilyStartToTask" sourceRef="FamilyReviewStart" targetRef="UserTask_ReviewFamilyMember" />
+      <bpmn:sequenceFlow id="Flow_FamilyTaskToGateway" sourceRef="UserTask_ReviewFamilyMember" targetRef="XGW_FamilyMemberAction" />
+      <bpmn:sequenceFlow id="Flow_FamilyMemberApprove" name="Approve" sourceRef="XGW_FamilyMemberAction" targetRef="EndEvent_FamilyMemberApproved">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${action == 'approve'}</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+      <bpmn:sequenceFlow id="Flow_FamilyMemberReject" name="Reject" sourceRef="XGW_FamilyMemberAction" targetRef="EndEvent_FamilyMemberRejected">
+        <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${action == 'reject'}</bpmn:conditionExpression>
+      </bpmn:sequenceFlow>
+    </bpmn:subProcess>
+
+    <!-- Rejecting one family member interrupts the remaining family reviews -->
+    <bpmn:boundaryEvent id="BoundaryEvent_FamilyMemberRejected"
+                        name="Family Member Rejected"
+                        attachedToRef="SubProcess_ReviewFamilyMembers">
+      <bpmn:outgoing>Flow_FamilyRejected</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="ErrorDef_FamilyMemberRejectedBoundary" errorRef="Error_FamilyMemberRejected" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:endEvent id="EndEvent_FamilyRejected" name="Family Member Rejected">
+      <bpmn:incoming>Flow_FamilyRejected</bpmn:incoming>
+    </bpmn:endEvent>
+
     <!-- Escalation boundary event on sub-process (interrupting) -->
     <bpmn:boundaryEvent id="BoundaryEvent_Edit" name="Edit Requested" attachedToRef="SubProcess_ReviewPhase">
       <bpmn:outgoing>Flow_ToEditData</bpmn:outgoing>
@@ -158,7 +211,7 @@
 
     <!-- All approved end event -->
     <bpmn:endEvent id="EndEvent_AllApproved" name="All Approved">
-      <bpmn:incoming>Flow_SubDone</bpmn:incoming>
+      <bpmn:incoming>Flow_FamilyReviewDone</bpmn:incoming>
     </bpmn:endEvent>
 
     <!-- Main process sequence flows -->
@@ -166,15 +219,17 @@
     <bpmn:sequenceFlow id="Flow_SaveToCore_ToWait" sourceRef="ServiceTask_SaveToCore" targetRef="CatchEvent_SaveToCoreCompleted" />
     <bpmn:sequenceFlow id="Flow_Wait_ToDMN" sourceRef="CatchEvent_SaveToCoreCompleted" targetRef="DMNTask_EvaluateReviews" />
     <bpmn:sequenceFlow id="Flow_DMN_ToGW" sourceRef="DMNTask_EvaluateReviews" targetRef="Gateway_AnyReview" />
-    <bpmn:sequenceFlow id="Flow_NoReview" name="No" sourceRef="Gateway_AnyReview" targetRef="EndEvent_AutoApproved">
+    <bpmn:sequenceFlow id="Flow_NoReview" name="No existing review" sourceRef="Gateway_AnyReview" targetRef="SubProcess_ReviewFamilyMembers">
       <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${reviewTypes.isEmpty()}</bpmn:conditionExpression>
     </bpmn:sequenceFlow>
     <bpmn:sequenceFlow id="Flow_HasReview" name="Yes" sourceRef="Gateway_AnyReview" targetRef="SubProcess_ReviewPhase">
       <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${!reviewTypes.isEmpty()}</bpmn:conditionExpression>
     </bpmn:sequenceFlow>
-    <bpmn:sequenceFlow id="Flow_SubDone" sourceRef="SubProcess_ReviewPhase" targetRef="EndEvent_AllApproved" />
+    <bpmn:sequenceFlow id="Flow_SubDone" sourceRef="SubProcess_ReviewPhase" targetRef="SubProcess_ReviewFamilyMembers" />
+    <bpmn:sequenceFlow id="Flow_FamilyReviewDone" sourceRef="SubProcess_ReviewFamilyMembers" targetRef="EndEvent_AllApproved" />
     <bpmn:sequenceFlow id="Flow_ToEditData" sourceRef="BoundaryEvent_Edit" targetRef="UserTask_EditData" />
     <bpmn:sequenceFlow id="Flow_Edit_ToSaveToCore" sourceRef="UserTask_EditData" targetRef="ServiceTask_SaveToCore" />
+    <bpmn:sequenceFlow id="Flow_FamilyRejected" sourceRef="BoundaryEvent_FamilyMemberRejected" targetRef="EndEvent_FamilyRejected" />
 
   </bpmn:process>
 
@@ -212,14 +267,6 @@
         <dc:Bounds x="555" y="275" width="50" height="50" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="535" y="251" width="90" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNShape>
-
-      <!-- End Auto-Approved -->
-      <bpmndi:BPMNShape id="EndEvent_AutoApproved_di" bpmnElement="EndEvent_AutoApproved">
-        <dc:Bounds x="562" y="442" width="36" height="36" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="544" y="485" width="73" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
 
@@ -312,11 +359,47 @@
         <dc:Bounds x="850" y="580" width="100" height="80" />
       </bpmndi:BPMNShape>
 
+      <!-- Family member multi-instance subprocess -->
+      <bpmndi:BPMNShape id="SubProcess_ReviewFamilyMembers_di" bpmnElement="SubProcess_ReviewFamilyMembers" isExpanded="true">
+        <dc:Bounds x="1220" y="80" width="500" height="440" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="FamilyReviewStart_di" bpmnElement="FamilyReviewStart">
+        <dc:Bounds x="1240" y="282" width="36" height="36" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="UserTask_ReviewFamilyMember_di" bpmnElement="UserTask_ReviewFamilyMember">
+        <dc:Bounds x="1320" y="260" width="120" height="80" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="XGW_FamilyMemberAction_di" bpmnElement="XGW_FamilyMemberAction" isMarkerVisible="true">
+        <dc:Bounds x="1480" y="275" width="50" height="50" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="EndEvent_FamilyMemberApproved_di" bpmnElement="EndEvent_FamilyMemberApproved">
+        <dc:Bounds x="1580" y="240" width="36" height="36" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="EndEvent_FamilyMemberRejected_di" bpmnElement="EndEvent_FamilyMemberRejected">
+        <dc:Bounds x="1580" y="370" width="36" height="36" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="BoundaryEvent_FamilyMemberRejected_di" bpmnElement="BoundaryEvent_FamilyMemberRejected">
+        <dc:Bounds x="1450" y="502" width="36" height="36" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="EndEvent_FamilyRejected_di" bpmnElement="EndEvent_FamilyRejected">
+        <dc:Bounds x="1450" y="620" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1425" y="663" width="90" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+
       <!-- End All Approved -->
       <bpmndi:BPMNShape id="EndEvent_AllApproved_di" bpmnElement="EndEvent_AllApproved">
-        <dc:Bounds x="1222" y="282" width="36" height="36" />
+        <dc:Bounds x="1780" y="282" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1206" y="325" width="68" height="14" />
+          <dc:Bounds x="1764" y="325" width="68" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
 
@@ -339,9 +422,12 @@
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_NoReview_di" bpmnElement="Flow_NoReview">
         <di:waypoint x="580" y="325" />
-        <di:waypoint x="580" y="442" />
+        <di:waypoint x="580" y="560" />
+        <di:waypoint x="1180" y="560" />
+        <di:waypoint x="1180" y="300" />
+        <di:waypoint x="1220" y="300" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="588" y="373" width="15" height="14" />
+          <dc:Bounds x="588" y="373" width="90" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_HasReview_di" bpmnElement="Flow_HasReview">
@@ -354,6 +440,14 @@
       <bpmndi:BPMNEdge id="Flow_SubDone_di" bpmnElement="Flow_SubDone">
         <di:waypoint x="1160" y="300" />
         <di:waypoint x="1222" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_FamilyReviewDone_di" bpmnElement="Flow_FamilyReviewDone">
+        <di:waypoint x="1720" y="300" />
+        <di:waypoint x="1780" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_FamilyRejected_di" bpmnElement="Flow_FamilyRejected">
+        <di:waypoint x="1468" y="538" />
+        <di:waypoint x="1468" y="620" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="Flow_ToEditData_di" bpmnElement="Flow_ToEditData">
         <di:waypoint x="900" y="538" />
@@ -424,6 +518,32 @@
         <di:waypoint x="1092" y="460" />
         <bpmndi:BPMNLabel>
           <dc:Bounds x="1038" y="463" width="20" height="14" />
+        </bpmndi:BPMNLabel>
+        </bpmndi:BPMNEdge>
+
+      <!-- Family member subprocess edges -->
+      <bpmndi:BPMNEdge id="Flow_FamilyStartToTask_di" bpmnElement="Flow_FamilyStartToTask">
+        <di:waypoint x="1276" y="300" />
+        <di:waypoint x="1320" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_FamilyTaskToGateway_di" bpmnElement="Flow_FamilyTaskToGateway">
+        <di:waypoint x="1440" y="300" />
+        <di:waypoint x="1480" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_FamilyMemberApprove_di" bpmnElement="Flow_FamilyMemberApprove">
+        <di:waypoint x="1530" y="275" />
+        <di:waypoint x="1530" y="258" />
+        <di:waypoint x="1580" y="258" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1538" y="238" width="50" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_FamilyMemberReject_di" bpmnElement="Flow_FamilyMemberReject">
+        <di:waypoint x="1530" y="325" />
+        <di:waypoint x="1530" y="388" />
+        <di:waypoint x="1580" y="388" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1538" y="350" width="40" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
 
