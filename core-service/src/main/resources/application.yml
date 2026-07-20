@@ -3,6 +3,6 @@ server:
 
 spring:
   activemq:
-    broker-url: tcp://localhost:61616
+    broker-url: tcp://localhost:61620
     user: admin
     password: admin

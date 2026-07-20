@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   mysql:
     image: mysql:8.0
@@ -16,7 +14,7 @@ services:
   activemq:
     image: apache/activemq-classic:6.1.6
     ports:
-      - "61616:61616"
+      - "61620:61616"
       - "8161:8161"
 
 volumes:
